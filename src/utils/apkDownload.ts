@@ -1,6 +1,6 @@
 /**
  * Utility for Direct App Installation & Android .APK downloads.
- * 
+ *
  * Provides:
  * 1. Direct 1-Tap App Installer with automatic background updates on every release.
  * 2. Safe APK file download handler that never dumps users onto raw GitHub 404 pages.
@@ -14,20 +14,131 @@ export interface ApkReleaseInfo {
   fileSize: string;
   downloadUrl: string;
   fallbackUrl: string;
+  releaseApiUrl: string;
+  assetName: string;
   notes: string[];
 }
 
+/** CI publishes the rolling production APK to this repo/tag. */
+export const APK_GITHUB_OWNER = 'Rca-Team';
+export const APK_GITHUB_REPO = 'Presences-spotlight';
+export const APK_RELEASE_TAG = 'latest';
+export const APK_ASSET_NAME = 'Presences-latest.apk';
+
+export const APK_RELEASE_API_URL =
+  `https://api.github.com/repos/${APK_GITHUB_OWNER}/${APK_GITHUB_REPO}/releases/tags/${APK_RELEASE_TAG}`;
+
 export const LATEST_APK_CONFIG: ApkReleaseInfo = {
   version: 'v2.4.2',
-  releaseDate: 'September 2026',
-  fileSize: '18.4 MB',
-  downloadUrl: 'https://github.com/Rca-Team/Presences-supabase/releases/latest/download/Presences-latest.apk',
-  fallbackUrl: 'https://github.com/Rca-Team/Presences-supabase/releases',
+  releaseDate: 'October 2026',
+  fileSize: '28.7 MB',
+  downloadUrl:
+    `https://github.com/${APK_GITHUB_OWNER}/${APK_GITHUB_REPO}/releases/download/${APK_RELEASE_TAG}/${APK_ASSET_NAME}`,
+  fallbackUrl:
+    `https://github.com/${APK_GITHUB_OWNER}/${APK_GITHUB_REPO}/releases/tag/${APK_RELEASE_TAG}`,
+  releaseApiUrl: APK_RELEASE_API_URL,
+  assetName: APK_ASSET_NAME,
   notes: [
     'Direct 1-tap installation with automatic updates on every release',
     'Native Home Screen widget & offline biometric verification',
     'Zero battery drain in background idle',
   ],
+};
+
+const GITHUB_TAGGED_ASSET_RE =
+  /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/download\/([^/]+)\/([^/?#]+)$/i;
+const GITHUB_LATEST_ASSET_RE =
+  /^https:\/\/github\.com\/([^/]+)\/([^/]+)\/releases\/latest\/download\/([^/?#]+)$/i;
+
+export interface GithubReleaseAssetRef {
+  owner: string;
+  repo: string;
+  tag: string | 'latest';
+  assetName: string;
+  apiUrl: string;
+}
+
+export const parseGithubReleaseAssetUrl = (url: string): GithubReleaseAssetRef | null => {
+  const tagged = url.match(GITHUB_TAGGED_ASSET_RE);
+  if (tagged) {
+    const [, owner, repo, tag, assetName] = tagged;
+    return {
+      owner,
+      repo,
+      tag,
+      assetName,
+      apiUrl: `https://api.github.com/repos/${owner}/${repo}/releases/tags/${tag}`,
+    };
+  }
+
+  const latest = url.match(GITHUB_LATEST_ASSET_RE);
+  if (latest) {
+    const [, owner, repo, assetName] = latest;
+    return {
+      owner,
+      repo,
+      tag: 'latest',
+      assetName,
+      apiUrl: `https://api.github.com/repos/${owner}/${repo}/releases/latest`,
+    };
+  }
+
+  return null;
+};
+
+type FetchLike = typeof fetch;
+
+const githubAssetIsUploaded = (release: unknown, assetName: string): boolean => {
+  if (!release || typeof release !== 'object') return false;
+  const assets = (release as { assets?: Array<{ name?: string; state?: string }> }).assets;
+  if (!Array.isArray(assets)) return false;
+  return assets.some(
+    (asset) => asset?.name === assetName && (asset.state == null || asset.state === 'uploaded'),
+  );
+};
+
+/**
+ * Confirm an APK URL is actually downloadable.
+ * GitHub release pages do not expose CORS headers, so a browser `no-cors` HEAD
+ * returns an opaque success even on HTTP 404. GitHub's REST API does send
+ * `Access-Control-Allow-Origin: *`, which lets us observe a real 404.
+ */
+export const checkApkAvailability = async (
+  url: string,
+  fetchImpl: FetchLike = fetch,
+): Promise<boolean> => {
+  if (!url) return false;
+
+  const githubAsset = parseGithubReleaseAssetUrl(url);
+  if (githubAsset) {
+    try {
+      const res = await fetchImpl(githubAsset.apiUrl, {
+        method: 'GET',
+        headers: { Accept: 'application/vnd.github+json' },
+      });
+      if (!res.ok) return false;
+      const release = await res.json();
+      return githubAssetIsUploaded(release, githubAsset.assetName);
+    } catch {
+      return false;
+    }
+  }
+
+  try {
+    // Readable CORS/status check only. Never use mode: 'no-cors' here.
+    const res = await fetchImpl(url, { method: 'HEAD' });
+    if (res.ok) return true;
+    if (res.status === 405 || res.status === 501) {
+      const ranged = await fetchImpl(url, {
+        method: 'GET',
+        headers: { Range: 'bytes=0-0' },
+      });
+      return ranged.ok || ranged.status === 206;
+    }
+    return false;
+  } catch {
+    return false;
+  }
 };
 
 /**
@@ -82,6 +193,16 @@ export const triggerDirectAppInstall = async (mode: 'full' | 'lite' = 'full'): P
   return false;
 };
 
+const startBrowserDownload = (url: string): void => {
+  const link = document.createElement('a');
+  link.href = url;
+  link.setAttribute('download', `Presences-${LATEST_APK_CONFIG.version}.apk`);
+  link.setAttribute('rel', 'noopener noreferrer');
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+};
+
 /**
  * Download Android APK safely.
  * If the APK asset is not yet available, automatically invokes the Direct Installer
@@ -96,20 +217,9 @@ export const downloadLatestApk = async (customUrl?: string): Promise<void> => {
   });
 
   try {
-    // Check if the APK file is directly reachable without 404
-    const res = await fetch(url, { method: 'HEAD', mode: 'no-cors' }).catch(() => null);
-
-    // If head check was blocked or succeeded without error, attempt direct download
-    if (res) {
-      const link = document.createElement('a');
-      link.href = url;
-      link.setAttribute('download', `Presences-${LATEST_APK_CONFIG.version}.apk`);
-      link.setAttribute('target', '_blank');
-      link.setAttribute('rel', 'noopener noreferrer');
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-
+    const available = await checkApkAvailability(url);
+    if (available) {
+      startBrowserDownload(url);
       toast.success(`Downloading Presences ${LATEST_APK_CONFIG.version} APK...`, {
         description: `File size: ${LATEST_APK_CONFIG.fileSize}. Open downloaded file to install/update.`,
         duration: 5000,
@@ -117,7 +227,7 @@ export const downloadLatestApk = async (customUrl?: string): Promise<void> => {
       return;
     }
   } catch (err) {
-    console.warn('Direct APK fetch check error:', err);
+    console.warn('Direct APK availability check error:', err);
   }
 
   // If APK asset is not available on GitHub releases, launch the Direct Installer
