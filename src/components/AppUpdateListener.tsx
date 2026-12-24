@@ -2,7 +2,7 @@ import React, { useEffect, useState, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Download, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { downloadLatestApk, LATEST_APK_CONFIG } from '@/utils/apkDownload';
+import { APK_RELEASE_API_URL, downloadLatestApk, LATEST_APK_CONFIG } from '@/utils/apkDownload';
 
 export const AppUpdateListener: React.FC = () => {
   const [hasNativeApkUpdate, setHasNativeApkUpdate] = useState(false);
@@ -38,7 +38,7 @@ export const AppUpdateListener: React.FC = () => {
     if (!isNative) return;
 
     try {
-      const res = await fetch('https://api.github.com/repos/Rca-Team/Presences-supabase/releases/latest', {
+      const res = await fetch(APK_RELEASE_API_URL, {
         headers: { Accept: 'application/vnd.github.v3+json' },
       });
       if (!res.ok) return;

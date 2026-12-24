@@ -11,6 +11,7 @@
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
+    "test": "node --experimental-strip-types --test src/utils/apkDownload.test.ts",
     "preview": "vite preview",
     "backup:appwrite": "node scripts/auto-appwrite-backup.mjs",
     "purge:attendance-photos": "node scripts/purge-attendance-photos.mjs",
