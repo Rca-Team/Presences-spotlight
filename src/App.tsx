@@ -64,7 +64,7 @@ import DesktopSlideProvider from './components/DesktopSlideProvider';
 import GlobalTelemetryTracker from './components/telemetry/GlobalTelemetryTracker';
 import AppUpdateListener from './components/AppUpdateListener';
 import MadeByGauravBadge from './components/MadeByGauravBadge';
-import { SpeedInsights } from '@vercel/speed-insights/react';
+import { AppSpeedInsights } from '@/lib/telemetry/AppSpeedInsights';
 
 
 const queryClient = new QueryClient();
@@ -491,7 +491,7 @@ function App() {
                         <RealtimeNotificationListener />
                         <SharedMediaGateway />
                         <MadeByGauravBadge />
-                        <SpeedInsights />
+                        <AppSpeedInsights />
                       </NotificationPermissionGate>
                     </DesktopSlideProvider>
                   </RoyalScrollProvider>

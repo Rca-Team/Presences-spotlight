@@ -13,7 +13,7 @@
       "destination": "/enroll/index.html"
     },
     {
-      "source": "/((?!api/|assets/|models/|.*\\..*).*)",
+      "source": "/((?!api/|assets/|models/|_vercel/|.*\\..*).*)",
       "destination": "/index.html"
     }
   ],
