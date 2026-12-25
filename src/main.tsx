@@ -3,6 +3,9 @@ import { StrictMode } from 'react'
 import './appwrite'
 import App from './App.tsx'
 import './index.css'
+import { initOptionalTelemetry } from './lib/telemetry/client'
+
+void initOptionalTelemetry();
 
 const decodeJwtPayload = (token: string): Record<string, unknown> | null => {
   try {

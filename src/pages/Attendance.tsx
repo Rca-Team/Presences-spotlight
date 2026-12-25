@@ -5,6 +5,7 @@ import PageLayout from '@/components/layouts/PageLayout';
 import PageTransition from '@/components/PageTransition';
 import AttendanceInstructions from '@/components/attendance/AttendanceInstructions';
 import AttendanceStats from '@/components/attendance/AttendanceStats';
+import AIInsightsCard from '@/components/dashboard/AIInsightsCard';
 import FuturisticFaceScanner from '@/components/attendance/FuturisticFaceScanner';
 import QRCodeScanner from '@/components/attendance/QRCodeScanner';
 import LiveAttendanceFeed from '@/components/attendance/LiveAttendanceFeed';
@@ -480,6 +481,7 @@ const Attendance: React.FC = () => {
                       <LiveAttendanceFeed scopedCategory={scopedCategory} />
                     </div>
                   </div>
+                  <AIInsightsCard />
                 </motion.div>
               )}
 

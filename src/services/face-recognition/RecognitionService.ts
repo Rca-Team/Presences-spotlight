@@ -40,6 +40,7 @@ import { resolveStudentAdmissionId, resolveStudentClass, normalizeClassSection, 
 import { parseClassSection } from '@/utils/teacherAccess';
 import { ensureActiveClassSession, upsertClassAttendanceEvent } from '../attendance/ClassSessionService';
 import { queueOfflineAttendance, flushOfflineAttendanceQueue } from '@/services/cloud-safety/CloudQuotaGuard';
+import { trackKioskFaceAttempt } from '@/lib/telemetry/events';
 
 // ─── types ────────────────────────────────────────────────────────────────────
 
@@ -229,7 +230,24 @@ async function getCachedProfile(userId: string) {
 
 // ─── core recognition ─────────────────────────────────────────────────────────
 
+function reportKioskFaceAttempt(result: RecognitionResult): RecognitionResult {
+  if (!result.recognized) {
+    trackKioskFaceAttempt({ outcome: 'unmatched' });
+    return result;
+  }
+  const confidence = typeof result.confidence === 'number' ? result.confidence : 1;
+  trackKioskFaceAttempt({
+    outcome: confidence < 0.65 ? 'low_confidence' : 'matched',
+  });
+  return result;
+}
+
 export async function recognizeFace(faceDescriptor: Float32Array): Promise<RecognitionResult> {
+  const result = await recognizeFaceCore(faceDescriptor);
+  return reportKioskFaceAttempt(result);
+}
+
+async function recognizeFaceCore(faceDescriptor: Float32Array): Promise<RecognitionResult> {
   try {
     console.log('recognizeFace: starting gallery match');
 
@@ -546,6 +564,7 @@ export async function recordAttendance(
     console.warn(
       `Attendance skipped: confidence ${(confidence * 100).toFixed(1)}% < ${(MIN_ATTENDANCE_CONFIDENCE * 100).toFixed(0)}%`
     );
+    trackKioskFaceAttempt({ outcome: 'low_confidence' });
     return { skipped: true, reason: 'low_confidence', confidence };
   }
 

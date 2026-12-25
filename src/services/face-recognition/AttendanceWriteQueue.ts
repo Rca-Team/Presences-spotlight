@@ -12,6 +12,7 @@
  */
 
 import { supabase } from '@/integrations/supabase/client';
+import { trackAttendanceSyncFailed } from '@/lib/telemetry/events';
 
 export interface WriteJob<T = unknown> {
   /** de-dup key — repeated pushes within `dedupeMs` are ignored */
@@ -124,6 +125,10 @@ async function runJob(job: WriteJob): Promise<void> {
     } else {
       seen.delete(job.key);
       console.error('[AttendanceWriteQueue] Write job failed permanently:', job.key, err);
+      trackAttendanceSyncFailed({
+        queueDepth: queue.length + active,
+        errorCode: (err as { code?: string; message?: string })?.code || 'write_queue_failed',
+      });
     }
   }
 }

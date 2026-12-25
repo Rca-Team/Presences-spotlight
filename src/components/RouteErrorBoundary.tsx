@@ -8,6 +8,7 @@ import {
   performAppRecovery,
   generateErrorDiagnostics,
 } from '@/utils/errorHandler';
+import { captureSanitizedCrash } from '@/lib/telemetry/client';
 
 interface Props {
   children: React.ReactNode;
@@ -60,6 +61,10 @@ class RouteErrorBoundaryInner extends React.Component<Props, State> {
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     console.warn(`[RouteErrorBoundary caught error on ${this.props.pathname || 'unknown route'}]:`, error, errorInfo);
+    captureSanitizedCrash(error, {
+      boundary: 'route',
+      route: this.props.pathname || undefined,
+    });
     this.setState({ errorInfo });
 
     // Stale bundle / chunk loading auto-recovery

@@ -64,6 +64,7 @@ import DesktopSlideProvider from './components/DesktopSlideProvider';
 import GlobalTelemetryTracker from './components/telemetry/GlobalTelemetryTracker';
 import AppUpdateListener from './components/AppUpdateListener';
 import MadeByGauravBadge from './components/MadeByGauravBadge';
+import { AppSpeedInsights } from '@/lib/telemetry/AppSpeedInsights';
 
 
 const queryClient = new QueryClient();
@@ -490,6 +491,7 @@ function App() {
                         <RealtimeNotificationListener />
                         <SharedMediaGateway />
                         <MadeByGauravBadge />
+                        <AppSpeedInsights />
                       </NotificationPermissionGate>
                     </DesktopSlideProvider>
                   </RoyalScrollProvider>

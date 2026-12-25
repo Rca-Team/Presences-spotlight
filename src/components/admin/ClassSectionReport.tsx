@@ -8,6 +8,7 @@ import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
 import { getCategoryLabel, ALL_CATEGORIES } from '@/constants/schoolConfig';
 import { isWorkingDayForSchool } from '@/utils/workingDays';
+import { reportSamagraExportResult } from '@/lib/telemetry/events';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { format, subDays, startOfMonth, startOfDay, endOfDay } from 'date-fns';
@@ -246,9 +247,12 @@ const ClassSectionReport: React.FC<ClassSectionReportProps> = ({ allowedCategori
   // ── CSV Export ─────────────────────────────────────────────────────────────
   const downloadCSV = async () => {
     setBusy('csv');
+    const started = Date.now();
+    let rowCount = 0;
     try {
       const r = await buildReport();
       if (!r) return;
+      rowCount = r.students.length;
 
       const esc = (v: string | number) => `"${String(v ?? '').replace(/"/g, '""')}"`;
 
@@ -281,8 +285,10 @@ const ClassSectionReport: React.FC<ClassSectionReportProps> = ({ allowedCategori
       URL.revokeObjectURL(url);
 
       toast({ title: 'CSV Downloaded', description: `${r.students.length} student records exported.` });
+      reportSamagraExportResult({ status: 'ok', durationMs: Date.now() - started, rowCount });
     } catch (e) {
       console.error(e);
+      reportSamagraExportResult({ status: 'failed', durationMs: Date.now() - started, rowCount });
       toast({ title: 'Export failed', description: 'Could not generate CSV.', variant: 'destructive' });
     } finally {
       setBusy(null);
@@ -292,9 +298,12 @@ const ClassSectionReport: React.FC<ClassSectionReportProps> = ({ allowedCategori
   // ── PDF Export ─────────────────────────────────────────────────────────────
   const downloadPDF = async () => {
     setBusy('pdf');
+    const started = Date.now();
+    let rowCount = 0;
     try {
       const r = await buildReport();
       if (!r) return;
+      rowCount = r.students.length;
 
       const doc = new jsPDF({ unit: 'pt', format: 'a4' });
       const pageWidth = doc.internal.pageSize.getWidth();
@@ -372,8 +381,10 @@ const ClassSectionReport: React.FC<ClassSectionReportProps> = ({ allowedCategori
 
       doc.save(`${safeName()}_attendance_${format(new Date(), 'yyyy-MM-dd')}.pdf`);
       toast({ title: 'PDF Downloaded', description: `${r.students.length} students exported.` });
+      reportSamagraExportResult({ status: 'ok', durationMs: Date.now() - started, rowCount });
     } catch (e) {
       console.error(e);
+      reportSamagraExportResult({ status: 'failed', durationMs: Date.now() - started, rowCount });
       toast({ title: 'Export failed', description: 'Could not generate PDF.', variant: 'destructive' });
     } finally {
       setBusy(null);
