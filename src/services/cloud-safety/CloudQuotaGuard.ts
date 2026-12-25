@@ -109,6 +109,16 @@ function openOfflineDb(): Promise<IDBDatabase> {
  * Save an attendance record to offline IndexedDB storage when the cloud is unreachable.
  */
 export async function queueOfflineAttendance(record: OfflineAttendanceRecord): Promise<void> {
+  const reportQueued = async () => {
+    try {
+      const { trackAttendanceOfflineQueued } = await import('@/lib/telemetry/events');
+      const pending = await getQueuedOfflineAttendance();
+      trackAttendanceOfflineQueued(pending.length);
+    } catch {
+      /* telemetry is optional */
+    }
+  };
+
   try {
     const db = await openOfflineDb();
     await new Promise<void>((resolve, reject) => {
@@ -121,6 +131,7 @@ export async function queueOfflineAttendance(record: OfflineAttendanceRecord): P
 
     console.log(`[CloudQuotaGuard] Attendance saved offline for ${record.student_name} (${record.student_id})`);
     notifyQueueChange();
+    void reportQueued();
   } catch (err) {
     // Fallback to localStorage if IndexedDB fails
     try {
@@ -129,6 +140,7 @@ export async function queueOfflineAttendance(record: OfflineAttendanceRecord): P
       list.push(record);
       localStorage.setItem('presences_offline_attendance', JSON.stringify(list));
       notifyQueueChange();
+      void reportQueued();
     } catch {}
   }
 }
@@ -229,6 +241,15 @@ export async function flushOfflineAttendanceQueue(supabaseClient: any): Promise<
           synced++;
         } else {
           console.warn(`[CloudQuotaGuard] Failed to sync record ${record.id}:`, error);
+          try {
+            const { trackAttendanceSyncFailed } = await import('@/lib/telemetry/events');
+            trackAttendanceSyncFailed({
+              queueDepth: pending.length - synced,
+              errorCode: error?.code || error?.status || error?.message || 'sync_error',
+            });
+          } catch {
+            /* telemetry is optional */
+          }
           if (String(error?.message || '').includes('402') || String(error?.message || '').includes('quota')) {
             triggerCloudCooldown('Quota hit during sync');
             break;
@@ -236,6 +257,15 @@ export async function flushOfflineAttendanceQueue(supabaseClient: any): Promise<
         }
       } catch (err) {
         console.warn(`[CloudQuotaGuard] Sync exception for ${record.id}:`, err);
+        try {
+          const { trackAttendanceSyncFailed } = await import('@/lib/telemetry/events');
+          trackAttendanceSyncFailed({
+            queueDepth: pending.length - synced,
+            errorCode: (err as { code?: string; message?: string })?.code || (err as { message?: string })?.message || 'sync_exception',
+          });
+        } catch {
+          /* telemetry is optional */
+        }
         break;
       }
     }

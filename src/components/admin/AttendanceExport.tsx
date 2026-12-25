@@ -13,6 +13,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { reportSamagraExportResult } from '@/lib/telemetry/events';
 
 interface RegisteredStudent {
   user_id: string | null;
@@ -131,8 +132,11 @@ const AttendanceExport: React.FC = () => {
 
   const downloadTodayCSV = useCallback(async () => {
     setIsExporting('csv');
+    const started = Date.now();
+    let rowCount = 0;
     try {
       const summary = await buildTodayClassSummary();
+      rowCount = summary.length;
       const today = format(new Date(), 'yyyy-MM-dd');
 
       const header = ['Class', 'Total Students', 'Present', 'Late', 'Absent', 'Attendance %'];
@@ -170,8 +174,10 @@ const AttendanceExport: React.FC = () => {
         title: shared ? '📤 Shared Successfully' : '✅ CSV Exported',
         description: `Today's class-wise attendance summary (${fileName}).`,
       });
+      reportSamagraExportResult({ status: 'ok', durationMs: Date.now() - started, rowCount });
     } catch (error) {
       console.error('CSV export failed:', error);
+      reportSamagraExportResult({ status: 'failed', durationMs: Date.now() - started, rowCount });
       toast({ title: 'Export failed', description: 'Unable to export CSV.', variant: 'destructive' });
     } finally {
       setIsExporting(null);
@@ -180,8 +186,11 @@ const AttendanceExport: React.FC = () => {
 
   const downloadTodayPDF = useCallback(async () => {
     setIsExporting('pdf');
+    const started = Date.now();
+    let rowCount = 0;
     try {
       const summary = await buildTodayClassSummary();
+      rowCount = summary.length;
       const today = format(new Date(), 'yyyy-MM-dd');
 
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
@@ -227,8 +236,10 @@ const AttendanceExport: React.FC = () => {
         title: shared ? '📤 Shared Successfully' : '✅ PDF Exported',
         description: `Today's class-wise attendance PDF (${fileName}).`,
       });
+      reportSamagraExportResult({ status: 'ok', durationMs: Date.now() - started, rowCount });
     } catch (error) {
       console.error('PDF export failed:', error);
+      reportSamagraExportResult({ status: 'failed', durationMs: Date.now() - started, rowCount });
       toast({ title: 'Export failed', description: 'Unable to export PDF.', variant: 'destructive' });
     } finally {
       setIsExporting(null);

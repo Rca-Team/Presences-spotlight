@@ -16,6 +16,7 @@ import {
   performAppRecovery,
   generateErrorDiagnostics,
 } from '@/utils/errorHandler';
+import { captureSanitizedCrash } from '@/lib/telemetry/client';
 
 interface State {
   error: Error | null;
@@ -52,6 +53,11 @@ export class AppErrorBoundary extends React.Component<
 
   componentDidCatch(error: Error, errorInfo: React.ErrorInfo) {
     this.setState({ errorInfo });
+
+    captureSanitizedCrash(error, {
+      boundary: 'app',
+      component_stack: errorInfo?.componentStack ? 'present' : 'missing',
+    });
 
     if (!isRecoverableChunkOrNetworkError(error)) {
       console.warn('[AppErrorBoundary caught exception]:', error);

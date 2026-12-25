@@ -64,6 +64,15 @@ VITE_SUPABASE_URL=https://your-project-ref.supabase.co
 VITE_SUPABASE_PUBLISHABLE_KEY=your-supabase-publishable-key
 ```
 
+Optional free-tier telemetry (leave unset to disable):
+
+```
+VITE_POSTHOG_KEY=
+VITE_POSTHOG_HOST=https://us.i.posthog.com
+```
+
+Vercel Speed Insights is mounted in the Vite app root and uses the free Hobby tier on `presences.dev`. PostHog, when configured, records sanitised events and crash reports only — autocapture and session replay stay off.
+
 > The project already has a hardcoded fallback for the Lovable cloud Supabase project, but setting the env vars explicitly in Vercel is recommended for production.
 
 ### Deploy to Vercel (GitHub import)

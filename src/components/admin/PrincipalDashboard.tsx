@@ -43,6 +43,7 @@ import {
   registerStudentIdentity,
 } from '@/utils/studentIdentityResolver';
 import { getCutoffTime, updateCutoffTime } from '@/services/attendance/AttendanceSettingsService';
+import AIInsightsCard from '@/components/dashboard/AIInsightsCard';
 
 const formatClassBadge = (rawCategory?: string | null): string | null => {
   if (!rawCategory || rawCategory === '?' || rawCategory === '—' || rawCategory === 'unknown') return null;
@@ -953,6 +954,8 @@ const PrincipalDashboard: React.FC<PrincipalDashboardProps> = ({ onNavigateTab }
           }}
         />
       </div>
+
+      <AIInsightsCard />
 
       {/* 4. Class Attendance Overview & Real-Time Check-in Feed */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">

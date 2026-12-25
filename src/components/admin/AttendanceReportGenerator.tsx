@@ -30,6 +30,7 @@ import {
   FileSpreadsheet
 } from 'lucide-react';
 import { getCategoryLabel } from '@/constants/schoolConfig';
+import { reportSamagraExportResult } from '@/lib/telemetry/events';
 
 interface StudentProfile {
   id: string;
@@ -273,6 +274,8 @@ const AttendanceReportGenerator: React.FC = () => {
   // ── Download Clean PDF using jsPDF + autoTable ───────────────────────────
   const downloadPDF = () => {
     if (!reportData) return;
+    const started = Date.now();
+    const rowCount = reportData.users.length;
 
     try {
       const doc = new jsPDF({ unit: 'pt', format: 'a4' });
@@ -357,8 +360,10 @@ const AttendanceReportGenerator: React.FC = () => {
 
       doc.save(`Attendance_Report_${format(new Date(), 'yyyy-MM-dd')}.pdf`);
       toast({ title: 'PDF Downloaded', description: 'Complete official attendance report downloaded.' });
+      reportSamagraExportResult({ status: 'ok', durationMs: Date.now() - started, rowCount });
     } catch (e) {
       console.error(e);
+      reportSamagraExportResult({ status: 'failed', durationMs: Date.now() - started, rowCount });
       toast({ title: 'Download failed', description: 'Could not render PDF.', variant: 'destructive' });
     }
   };
@@ -366,6 +371,8 @@ const AttendanceReportGenerator: React.FC = () => {
   // ── CSV Export ───────────────────────────────────────────────────────────
   const downloadCSV = () => {
     if (!reportData) return;
+    const started = Date.now();
+    const rowCount = reportData.users.length;
 
     try {
       const esc = (v: any) => `"${String(v ?? '').replace(/"/g, '""')}"`;
@@ -396,8 +403,10 @@ const AttendanceReportGenerator: React.FC = () => {
       URL.revokeObjectURL(url);
 
       toast({ title: 'CSV Downloaded', description: 'Exported spreadsheet successfully.' });
+      reportSamagraExportResult({ status: 'ok', durationMs: Date.now() - started, rowCount });
     } catch (e) {
       console.error(e);
+      reportSamagraExportResult({ status: 'failed', durationMs: Date.now() - started, rowCount });
       toast({ title: 'CSV Export Failed', variant: 'destructive' });
     }
   };
