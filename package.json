@@ -11,7 +11,7 @@
     "build:dev": "vite build --mode development",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.node.json",
-    "test": "node --experimental-strip-types --test src/utils/apkDownload.test.ts",
+    "test": "node --experimental-strip-types --test src/utils/apkDownload.test.ts src/services/face-recognition/galleryMatch.test.ts src/services/face-recognition/cropGeometry.test.ts src/services/face-recognition/FaceTrackerService.test.ts src/services/face-recognition/FaceQualityGate.test.ts",
     "preview": "vite preview",
     "backup:appwrite": "node scripts/auto-appwrite-backup.mjs",
     "purge:attendance-photos": "node scripts/purge-attendance-photos.mjs",

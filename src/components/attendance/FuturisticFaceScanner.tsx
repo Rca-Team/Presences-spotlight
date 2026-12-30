@@ -155,7 +155,6 @@ const FuturisticFaceScanner: React.FC<FuturisticFaceScannerProps> = ({ onScanCom
   const processedEmbeddingsRef = useRef<Array<{ descriptor: Float32Array; employeeId?: string; ts: number }>>([]);
   const autoMarkedUsersRef = useRef<Map<string, number>>(new Map());
   const inFlightMarkingRef = useRef<Set<string>>(new Set());
-  const lastMarkedTimestampRef = useRef<number>(0);
   const soundEnabledRef = useRef(true);
   const cutoffCacheRef = useRef<{ value: { hour: number; minute: number }; at: number } | null>(null);
   const sharedCropCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -201,6 +200,11 @@ const FuturisticFaceScanner: React.FC<FuturisticFaceScannerProps> = ({ onScanCom
   const [modelsLoaded, setModelsLoaded] = useState(areAttendanceModelsLoaded());
   const [modelProgress, setModelProgress] = useState(areAttendanceModelsLoaded() ? 100 : 0);
   const [galleryCount, setGalleryCount] = useState<number | null>(null);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [cameraEpoch, setCameraEpoch] = useState(0);
+  const [pageVisible, setPageVisible] = useState(() => typeof document === 'undefined' || !document.hidden);
+  const [detectFps, setDetectFps] = useState(0);
+  const lastStatsUiAtRef = useRef(0);
 
   const [isScanning, setIsScanning] = useState(false);
   const [isDetecting, setIsDetecting] = useState(false);
@@ -548,7 +552,13 @@ const FuturisticFaceScanner: React.FC<FuturisticFaceScannerProps> = ({ onScanCom
   const engineRef = useRef<ReturnType<typeof createRecognitionEngine> | null>(null);
 
   useEffect(() => {
-    if (!modelsLoaded || isScanning) {
+    const onVisibility = () => setPageVisible(!document.hidden);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, []);
+
+  useEffect(() => {
+    if (!modelsLoaded || isScanning || !pageVisible) {
       engineRef.current?.stop();
       engineRef.current = null;
       setIsDetecting(false);
@@ -697,15 +707,22 @@ const FuturisticFaceScanner: React.FC<FuturisticFaceScannerProps> = ({ onScanCom
     };
 
     const engine = createRecognitionEngine(() => webcamRef.current?.video ?? null, {
-      detectFps: signals.lowCPU ? 10 : 14, // High responsiveness for instant recognition
-      detectionWidth: 480, // Sharp 480px width
+      detectFps: signals.lowCPU ? 8 : 12,
+      detectionWidth: signals.lowCPU ? 416 : 480,
       matchThreshold: 0.41, // Strict Euclidean distance threshold (eliminates false positives)
-      requiredHoldMs: 0, // Instant verification on accurate match (zero hold delay)
+      requiredHoldMs: 280, // Two consistent matches before attendance; still well under a second
+      maxConcurrentJobs: signals.lowCPU ? 1 : 2,
       identityTtlMs: 3500, // 3.5s TTL keeps name tag smoothly locked above student's head
       maxMissed: 6, // Smooth tracking
       onTracks: (tracks) => {
         drawTracks(tracks);
         setFaceCount((prev) => (prev === tracks.length ? prev : tracks.length));
+      },
+      onStats: (stats) => {
+        const now = Date.now();
+        if (now - lastStatsUiAtRef.current < 500) return;
+        lastStatsUiAtRef.current = now;
+        setDetectFps((prev) => (prev === stats.detectFps ? prev : stats.detectFps));
       },
       // Runs once per newly identified person — UI only, never blocks detection.
       onIdentified: (face) => {
@@ -722,17 +739,15 @@ const FuturisticFaceScanner: React.FC<FuturisticFaceScannerProps> = ({ onScanCom
         const dedupeKey = `${face.userId}:${normName}`;
         if (inFlightMarkingRef.current.has(dedupeKey)) return;
 
-        // Rapid-fire burst guard: prevent multiple triggers in short bursts (< 1.5s)
+        // Per-student cooldown only. A global burst window dropped the next
+        // student in line when two faces were recognised close together.
         const now = Date.now();
-        if (now - lastMarkedTimestampRef.current < 1500) return;
-
         const alreadyMarkedAt = Math.max(
           autoMarkedUsersRef.current.get(face.userId) || 0,
           normName !== 'unknown' ? (autoMarkedUsersRef.current.get(`name:${normName}`) || 0) : 0
         );
         if (Date.now() - alreadyMarkedAt < AUTO_MARK_COOLDOWN_MS) return;
 
-        lastMarkedTimestampRef.current = now;
         inFlightMarkingRef.current.add(dedupeKey);
         autoMarkedUsersRef.current.set(face.userId, Date.now());
         if (normName !== 'unknown') {
@@ -989,7 +1004,7 @@ const FuturisticFaceScanner: React.FC<FuturisticFaceScannerProps> = ({ onScanCom
       engineRef.current = null;
       setIsDetecting(false);
     };
-  }, [modelsLoaded, isScanning]);
+  }, [modelsLoaded, isScanning, pageVisible, invertFeed, liteMode, signals.lowCPU]);
 
   // Helper to create a timeout promise for biometric operations
   const withTimeout = <T,>(promise: Promise<T>, ms: number, errorMessage: string): Promise<T> => {
@@ -1514,26 +1529,56 @@ const FuturisticFaceScanner: React.FC<FuturisticFaceScannerProps> = ({ onScanCom
 
         {/* Webcam Feed with Device Selection */}
         <Webcam
+          key={`${selectedDeviceId || facingMode}-${cameraEpoch}`}
           ref={webcamRef}
           audio={false}
+          muted
+          playsInline
           screenshotFormat="image/jpeg"
           className="absolute inset-0 w-full h-full object-cover"
           mirrored={invertFeed}
           videoConstraints={{
-            deviceId: selectedDeviceId ? { exact: selectedDeviceId } : undefined,
+            deviceId: selectedDeviceId ? { ideal: selectedDeviceId } : undefined,
             facingMode: selectedDeviceId ? undefined : facingMode,
             width: { ideal: 960, max: 1280 },
             height: { ideal: 540, max: 720 },
-            frameRate: { ideal: 30, max: 60 },
+            frameRate: { ideal: 24, max: 30 },
           }}
           onUserMedia={() => {
+            setCameraError(null);
             void enumerateCameras();
           }}
           onUserMediaError={(err) => {
             console.error('[FaceScanner] Camera stream error:', err);
+            const message =
+              err instanceof Error
+                ? err.message
+                : typeof err === 'string'
+                  ? err
+                  : 'Camera could not be started';
+            setCameraError(message);
             if (selectedDeviceId) setSelectedDeviceId('');
           }}
         />
+
+        {cameraError && (
+          <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-slate-950/88 px-6 text-center">
+            <AlertCircle className="h-8 w-8 text-amber-400" />
+            <p className="text-sm font-medium text-white">Camera unavailable</p>
+            <p className="max-w-xs text-xs text-slate-300">{cameraError}</p>
+            <Button
+              size="sm"
+              className="rounded-xl"
+              onClick={() => {
+                setCameraError(null);
+                setSelectedDeviceId('');
+                setCameraEpoch((n) => n + 1);
+              }}
+            >
+              Retry camera
+            </Button>
+          </div>
+        )}
 
         {/* Face Detection Canvas */}
         <canvas
@@ -1596,7 +1641,7 @@ const FuturisticFaceScanner: React.FC<FuturisticFaceScannerProps> = ({ onScanCom
             <span className="text-slate-500 text-xs hidden sm:inline">•</span>
             <div className="flex items-center gap-1 text-[11px] text-cyan-400 font-mono font-medium">
               <Activity className="w-3 h-3" />
-              <span>60 FPS</span>
+              <span>{detectFps > 0 ? `${detectFps} FPS` : 'LIVE'}</span>
             </div>
           </div>
 
