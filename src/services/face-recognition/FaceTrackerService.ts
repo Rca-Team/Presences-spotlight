@@ -49,6 +49,8 @@ export interface FaceTrack {
   pending: boolean;
   /** recognition attempts that produced no match */
   failedAttempts: number;
+  /** wall-clock of the last failed recognition, used to retry after a cooldown */
+  lastFailedAt?: number;
 }
 
 export interface TrackerOptions {
@@ -56,6 +58,8 @@ export interface TrackerOptions {
   maxMissed?: number;
   identityTtlMs?: number;
   maxFailedAttempts?: number;
+  /** After maxFailedAttempts, wait this long before trying the same track again */
+  failedRetryMs?: number;
 }
 
 export function iou(a: Box, b: Box): number {
@@ -75,6 +79,7 @@ export function createFaceTracker(options: TrackerOptions = {}) {
   const maxMissed = options.maxMissed ?? 6;
   const identityTtlMs = options.identityTtlMs ?? 3500;
   const maxFailedAttempts = options.maxFailedAttempts ?? 3;
+  const failedRetryMs = options.failedRetryMs ?? 900;
 
   let nextId = 1;
   let tracks: FaceTrack[] = [];
@@ -143,6 +148,7 @@ export function createFaceTracker(options: TrackerOptions = {}) {
         holdingProgress: 0,
         pending: false,
         failedAttempts: 0,
+        lastFailedAt: 0,
       });
     });
 
@@ -161,16 +167,17 @@ export function createFaceTracker(options: TrackerOptions = {}) {
   }
 
   /** Tracks that still need a recognition pass */
-  function pendingRecognition(minHits = 1): FaceTrack[] {
-    const now = Date.now();
-    return tracks.filter(
-      t =>
-        (!t.identity || !t.identity.verified || (now - t.identity.recognizedAt > 1500)) &&
-        !t.pending &&
-        t.missed === 0 &&
-        t.hits >= minHits &&
-        t.failedAttempts < maxFailedAttempts,
-    );
+  function pendingRecognition(minHits = 1, now = Date.now()): FaceTrack[] {
+    return tracks.filter(t => {
+      if (t.pending || t.missed !== 0 || t.hits < minHits) return false;
+      // Verified identities stay locked until the tracker TTL expires.
+      if (t.identity?.verified) return false;
+      if (t.failedAttempts >= maxFailedAttempts) {
+        if (!t.lastFailedAt || now - t.lastFailedAt < failedRetryMs) return false;
+        t.failedAttempts = 0;
+      }
+      return true;
+    });
   }
 
   function markPending(id: number, pending: boolean): void {
@@ -178,15 +185,17 @@ export function createFaceTracker(options: TrackerOptions = {}) {
     if (t) t.pending = pending;
   }
 
-  function assignIdentity(id: number, identity: FaceTrack['identity']): void {
+  function assignIdentity(id: number, identity: FaceTrack['identity'], now = Date.now()): void {
     const t = tracks.find(x => x.id === id);
     if (!t) return;
     t.pending = false;
     if (identity) {
       t.identity = identity;
       t.failedAttempts = 0;
+      t.lastFailedAt = 0;
     } else {
       t.failedAttempts += 1;
+      t.lastFailedAt = now;
       if (t.failedAttempts >= 2) {
         t.candidate = null;
         t.holdingProgress = 0;

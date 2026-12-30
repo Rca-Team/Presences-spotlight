@@ -592,13 +592,21 @@ export async function recordAttendance(
   const effectiveName = userName || deviceInfo?.metadata?.name || (deviceInfo as any)?.name || (deviceInfo as any)?.student_name || null;
   const effectiveNameCheck = (effectiveName || '').trim().toLowerCase();
 
+  let resolveFlight: ((value: any) => void) | null = null;
+  let rejectFlight: ((reason?: unknown) => void) | null = null;
+  let activeFlightKey: string | null = null;
+  let flightKeys: string[] = [];
+
   // Deduplication check: if student is already marked present/late today, prevent duplicate record
   if (!isExplicitManual && (status === 'present' || status === 'late')) {
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
     const startOfTodayMs = startOfToday.getTime();
 
-    const candidateKeys = Array.from(new Set([userId, resolvedStudentId, effectiveName].filter(Boolean) as string[]));
+    // Prefer stable ids. Name-only keys collide when two students share a name.
+    const candidateKeys = Array.from(new Set(
+      [userId, resolvedStudentId, validUserId ? null : effectiveName].filter(Boolean) as string[],
+    ));
 
     // 1. Check in-memory cache first
     for (const key of candidateKeys) {
@@ -615,12 +623,20 @@ export async function recordAttendance(
       }
     }
 
-    // 2. In-flight mutex
+    // 2. In-flight mutex — collapse concurrent marks for the same student
     const inFlightKey = candidateKeys.slice().sort().join(':');
     if (inFlightAttendance.has(inFlightKey)) {
       console.log(`[Deduplication] Awaiting in-flight attendance promise for ${inFlightKey}`);
       return await inFlightAttendance.get(inFlightKey)!;
     }
+
+    const flight = new Promise<any>((resolve, reject) => {
+      resolveFlight = resolve;
+      rejectFlight = reject;
+    });
+    activeFlightKey = inFlightKey;
+    flightKeys = candidateKeys;
+    inFlightAttendance.set(inFlightKey, flight);
 
     // 3. Eager placeholder
     const earlyPlaceholder = { id: '__pending__', status, timestamp: new Date().toISOString(), student_name: effectiveName };
@@ -653,10 +669,12 @@ export async function recordAttendance(
 
       const existing = existingRows?.find(r => {
         if (validUserId && r.user_id === validUserId) return true;
-        const devName = ((r.device_info as any)?.metadata?.name || (r.device_info as any)?.name || (r as any).student_name || '').trim().toLowerCase();
-        if (effectiveNameCheck && devName && devName === effectiveNameCheck) return true;
         const devEmpId = (r.device_info as any)?.metadata?.employee_id || (r.device_info as any)?.employee_id || (r as any).student_id;
         if (resolvedStudentId && devEmpId && String(devEmpId).trim() === String(resolvedStudentId).trim()) return true;
+        if (!validUserId) {
+          const devName = ((r.device_info as any)?.metadata?.name || (r.device_info as any)?.name || (r as any).student_name || '').trim().toLowerCase();
+          if (effectiveNameCheck && devName && devName === effectiveNameCheck) return true;
+        }
         return false;
       });
 
@@ -668,19 +686,24 @@ export async function recordAttendance(
           markedTodayCache.set(effectiveNameCheck, existing);
         }
         console.log(`[Deduplication] DB record found for ${candidateKeys.join('/')}: already marked ${existing.status}. Skipping duplicate.`);
-        return {
+        const already = {
           ...existing,
           skipped: true,
           reason: 'already_marked',
           alreadyMarked: true,
           status: existing.status,
         };
+        resolveFlight?.(already);
+        if (activeFlightKey) inFlightAttendance.delete(activeFlightKey);
+        activeFlightKey = null;
+        return already;
       }
     } catch (checkErr) {
       console.warn('Attendance duplicate check warning:', checkErr);
     }
   }
 
+  try {
   let adjustedStatus = status;
   if (status === 'present' && await isPastCutoffTime()) {
     adjustedStatus = 'late';
@@ -1019,11 +1042,13 @@ export async function recordAttendance(
   }
 
   if (data && (adjustedStatus === 'present' || adjustedStatus === 'late')) {
-    const keys = Array.from(new Set([userId, resolvedStudentId, effectiveName].filter(Boolean) as string[]));
+    const keys = Array.from(new Set(
+      [userId, resolvedStudentId, validUserId ? null : effectiveName].filter(Boolean) as string[],
+    ));
     for (const k of keys) {
       markedTodayCache.set(k, data);
     }
-    if (effectiveNameCheck) {
+    if (!validUserId && effectiveNameCheck) {
       markedTodayCache.set(effectiveNameCheck, data);
     }
 
@@ -1085,7 +1110,18 @@ export async function recordAttendance(
   // Trigger non-blocking sync of any previously queued records
   void flushOfflineAttendanceQueue(supabase);
 
+  resolveFlight?.(data);
   return data;
+  } catch (err) {
+    for (const k of flightKeys) {
+      const cached = markedTodayCache.get(k);
+      if (cached?.id === '__pending__') markedTodayCache.delete(k);
+    }
+    rejectFlight?.(err);
+    throw err;
+  } finally {
+    if (activeFlightKey) inFlightAttendance.delete(activeFlightKey);
+  }
 }
 
 if (typeof window !== 'undefined') {
